@@ -67,6 +67,9 @@ private:
     // Checkbox für die direkte FPGA In-Band Signaling Engine
     QCheckBox *checkIQEngine; 
 
+    // Auswahl des DUC im I/Q Mode (Auto / Soft-DUC des ESP32 / FPGA)
+    QComboBox *comboDuc;
+
     uint32_t currentFileSampleRate = 0;
 };
 

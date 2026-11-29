@@ -16,6 +16,7 @@
 #include <QHeaderView>
 #include <QCheckBox>
 #include <QTimer>
+#include <QMessageBox>
 #include <fstream>
 
 MainWindow::MainWindow() {
@@ -95,6 +96,15 @@ MainWindow::MainWindow() {
     checkIQEngine = new QCheckBox("SW or FPGA DUC (16 Bit with In-Band Signaling)");
     checkIQEngine->setChecked(false); //  default off
     settingsForm->addRow("I/Q Mode:", checkIQEngine);
+
+    // Welcher DUC mischt im I/Q Mode hoch? (parlioSDR schaltet dafuer ueber Port 5000 selbst
+    // zwischen "mode duc" und "mode raw" um; smiSDR kennt nur den FPGA)
+    comboDuc = new QComboBox();
+    comboDuc->addItem("auto (ESP32 soft DUC if available, else FPGA)", static_cast<int>(parlio::DucChoice::Auto));
+    comboDuc->addItem("ESP32 soft DUC (parlioSDR, mode duc)", static_cast<int>(parlio::DucChoice::Soft));
+    comboDuc->addItem("FPGA (in-band signalling passed on, mode raw)", static_cast<int>(parlio::DucChoice::Fpga));
+    comboDuc->setEnabled(false);               // nur mit I/Q Mode
+    settingsForm->addRow("DUC:", comboDuc);
     
     rightLayout->addWidget(settingsContainer);
 
@@ -146,6 +156,7 @@ MainWindow::MainWindow() {
             comboRate->setEnabled(true);
             comboBits->setEnabled(true);
         }
+        comboDuc->setEnabled(checked);
         updateInfrastrukturCheck();
     });
 
@@ -275,6 +286,7 @@ void MainWindow::startStreaming() {
     editShift->setEnabled(false);
     checkDSP32->setEnabled(false);
     checkIQEngine->setEnabled(false);
+    comboDuc->setEnabled(false);
 
     // AGC und Gain bleiben ENABLED!
     checkAGC->setEnabled(true); 
@@ -293,6 +305,7 @@ void MainWindow::startStreaming() {
     worker->useOffset = checkOffset->isChecked();
     worker->checkDSP32 = checkDSP32->isChecked();
     worker->checkIQEngine = checkIQEngine->isChecked(); // NEU: Aktiviert run_IQ_engine
+    worker->ducChoice = static_cast<parlio::DucChoice>(comboDuc->currentData().toInt());
     worker->manualGainValue = editManualGain->text().toFloat() / 100.0f;
     
 
@@ -307,6 +320,11 @@ void MainWindow::startStreaming() {
     connect(worker, &DspWorker::finished, thread, &QThread::quit);
     connect(worker, &DspWorker::finished, worker, &DspWorker::deleteLater);
     connect(thread, &QThread::finished, thread, &QThread::deleteLater);
+
+    // Meldung des Workers (z. B. Moduswechsel fehlgeschlagen); Kontext this -> Ausfuehrung im GUI-Thread
+    connect(worker, &DspWorker::errorOccurred, this, [this](const QString &message) {
+        QMessageBox::warning(this, "COHIRADIAStreamer", message);
+    });
 
     // HINWEIS: Keine direkten progressUpdated/levelUpdated-Connections mehr.
     // Diese Werte werden jetzt per telemetryTimer (siehe Konstruktor und
@@ -325,6 +343,7 @@ void MainWindow::startStreaming() {
        editShift->setEnabled(true);
        checkDSP32->setEnabled(true);
        checkIQEngine->setEnabled(true);
+       comboDuc->setEnabled(checkIQEngine->isChecked());
        // Ausgegrauter Zustand der Comboboxen nach Stop wiederherstellen, 
        // falls In-Band Engine weiterhin selektiert ist
        if (checkIQEngine->isChecked()) {

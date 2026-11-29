@@ -28,7 +28,22 @@ static bool luts_initialized = false;
 void DspWorker::process() {
     running = true;
     QString currentFile = filePath;
-    
+
+    // BETRIEBSMODUS (Port 5000, parlioSDR): muss VOR der Datenverbindung gesetzt werden, denn ein
+    // Moduswechsel beendet eine laufende Datenverbindung. Fertige RF-Samples brauchen "mode raw",
+    // die I/Q Engine "mode duc" (Soft-DUC des ESP32) bzw. "mode raw" (echter FPGA, ducChoice == Fpga).
+    // Geraete ohne Betriebsmodi (smiSDR, fl2k ueber socat) bleiben unveraendert.
+    {
+        parlio::Plan plan = parlio::prepare(targetIP.toStdString(), 5000, checkIQEngine, ducChoice);
+        if (!plan.ok) {
+            std::cerr << "Betriebsmodus: " << plan.error << std::endl;
+            emit errorOccurred(QString::fromStdString(plan.error));
+            emit finished();
+            return;
+        }
+        softDuc = plan.softDuc;
+    }
+
     // HARDWARE-KONFIGURATION (Port 5000)
     // Wenn NICHT die IQ-Engine genutzt wird, setzen wir die Hardware vorab
     // Die IQ-Engine steuert die Hardware dynamisch anhand der Metadaten aus der WAV-Datei!
@@ -537,15 +552,19 @@ QString DspWorker::run_IQ_engine(QString fullPath, int sock) {
             
             // HARDWARE KONFIGURATION (Control-Port 5000)
             if (!hardwareInitialized) {
-                // Das FPGA muss als 16-Bit (Native) konfiguriert werden
-                set_dac_width(targetIP.toStdString(), 16);
-                
-                // WICHTIG: Die Bus-Rate muss DOPPELT so hoch sein wie die IQ_WAV-Samplerate, 
-                // da I und Q hintereinander (interleaved) über denselben 16-Bit Bus wandern.
-                float busRate = static_cast<float>(sampleRate) * 2.0f;
-                set_dac_rate(targetIP.toStdString(), busRate);
-                
-                QThread::msleep(10); // Kurz warten, bis Backend die Rate übernommen hat
+                // Soft-DUC (parlioSDR, "mode duc"): width wird ignoriert und die Rate kommt aus dem
+                // In-Band-Befehl 'R' - nichts zu konfigurieren. Sonst (FPGA, smiSDR):
+                if (!softDuc) {
+                    // Das FPGA muss als 16-Bit (Native) konfiguriert werden
+                    set_dac_width(targetIP.toStdString(), 16);
+
+                    // WICHTIG: Die Bus-Rate muss DOPPELT so hoch sein wie die IQ_WAV-Samplerate, 
+                    // da I und Q hintereinander (interleaved) über denselben 16-Bit Bus wandern.
+                    float busRate = static_cast<float>(sampleRate) * 2.0f;
+                    set_dac_rate(targetIP.toStdString(), busRate);
+
+                    QThread::msleep(10); // Kurz warten, bis Backend die Rate übernommen hat
+                }
                 
                 // IN-BAND BEFEHLSSEQUENZ SENDEN (Data-Port 1234)
                 uint32_t target_ftw = calculate_ftw(manualShiftFreq); // cf aus der GUI / Dateiname

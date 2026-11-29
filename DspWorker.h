@@ -6,6 +6,8 @@
 #include <atomic>
 #include <string>
 
+#include "ParlioControl.h"
+
 // --- DSP WORKER ---
 class DspWorker : public QObject {
     Q_OBJECT
@@ -23,8 +25,13 @@ public:
     std::atomic<bool> useOffset{false};
     std::atomic<bool> checkDSP32{false};
     
-    // NEU: Schalter für die direkte In-Band Signaling I/Q Engine
+    // Schalter für die direkte In-Band Signaling I/Q Engine
     std::atomic<bool> checkIQEngine{false}; 
+
+    // NEU: Welcher DUC hochmischt, wenn die I/Q Engine aktiv ist (nur parlioSDR kennt zwei Moden):
+    // Auto = Soft-DUC des ESP32, falls das Geraet Betriebsmodi kennt, sonst FPGA/smiSDR wie bisher.
+    // Wird vor dem Start gesetzt (nicht waehrend des Streamings aenderbar).
+    parlio::DucChoice ducChoice = parlio::DucChoice::Auto;
 
     // NEU: lock-freie Telemetrie-Werte statt direktem emit() aus dem
     // DSP/Sende-Thread heraus. Werden dort per store() aktualisiert (billig,
@@ -39,12 +46,17 @@ public:
 signals:
     void progressUpdated(float percent);
     void levelUpdated(int level);
+    void errorOccurred(QString message);   // NEU: z. B. Moduswechsel fehlgeschlagen (Meldung fuer den Benutzer)
     void finished();
 
 public slots:
     void process();
 
 private:
+    // NEU: true, wenn parlioSDR im Soft-DUC-Modus arbeitet. Dann ignoriert das Geraet width/rate
+    // (Rate und Shift kommen per In-Band-Signaling), und sie entfallen.
+    bool softDuc = false;
+
     bool set_dac_width(const std::string& ip, int bits);
     bool set_dac_rate(const std::string& ip, float rate);
     
