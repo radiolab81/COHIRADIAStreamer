@@ -1,5 +1,6 @@
 #include "DspWorker.h"
 #include "BinaryStructures.h"
+#include "DacFormat.h"
 
 #include <QThread>
 #include <QFileInfo>
@@ -271,6 +272,13 @@ QString DspWorker::run_dsp_engine(QString fullPath, int sock) {
                         }
                     sentBytes = ::send(sock, nb8.data(), nw, MSG_NOSIGNAL);
                 } else {
+                    if (useOffset) {
+                        // Offset-Binary auch bei den uebrigen DAC-Breiten (8-in-16, 10, 12, 14, 16 Bit):
+                        // + 2^(Bits-1), als unsigned 16-Bit-Wort (gleicher Speicherplatz, siehe DacFormat.h)
+                        uint16_t *u16 = reinterpret_cast<uint16_t*>(netBuf.data());
+                        for (unsigned int k = 0; k < nw; k++)
+                            u16[k] = to_offset_binary(netBuf[k], effectiveBits);
+                    }
                     sentBytes = ::send(sock, netBuf.data(), nw * 2, MSG_NOSIGNAL);
                 }
 
@@ -458,7 +466,10 @@ QString DspWorker::run_dsp_engine_32INT(QString fullPath, int sock) {
                         if (targetBits == 8) {
                             netBuf8[out_idx++] = useOffset ? (uint8_t)(smoothed + 128) : (int8_t)smoothed;
                         } else {
-                            netBuf16[out_idx++] = (int16_t)smoothed;
+                            // Offset-Binary auch bei 8-in-16, 10, 12, 14 und 16 Bit (siehe DacFormat.h)
+                            netBuf16[out_idx++] = useOffset
+                                ? static_cast<int16_t>(to_offset_binary(smoothed, effectiveBits))
+                                : (int16_t)smoothed;
                         }
 
                         iq_wav_phase += 1.0; // Ein RF-Schritt weiter

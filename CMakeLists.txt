@@ -23,6 +23,7 @@ add_executable(COHIRADIAStreamer
     MainWindow.h
     DspWorker.cpp
     DspWorker.h
+    DacFormat.h
     ParlioControl.cpp
     ParlioControl.h
     BinaryStructures.h

@@ -86,6 +86,10 @@ MainWindow::MainWindow() {
 
     checkOffset = new QCheckBox("DC Offset");
     checkOffset->setChecked(false); //  default on SMI: off
+    checkOffset->setToolTip("Offset binary for DACs with unsigned input: adds 2^(bits-1) to the samples "
+                            "(128 at 8 bit, 512 / 2048 / 8192 at 10 / 12 / 14 bit, 32768 at 16 bit). "
+                            "Applies to all DAC widths of the engines that send finished RF samples; "
+                            "the I/Q mode is not affected (the DUC applies width and offset).");
     settingsForm->addRow("Options:", checkOffset);
 
     checkDSP32 = new QCheckBox("use INT32-DSP instead liquiddsp [for slower CPUs]");
