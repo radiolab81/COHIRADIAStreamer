@@ -1,9 +1,5 @@
 # COHIRADIA Streaming Client based on liquiddsp / QT
-This is a streaming client/player software for the COHIRADIA project by Hermann Scharfetter.
-
-https://www.cohiradia.org/de/
-
-https://www.radiomuseum.org/dsp_cohiradia.cfm
+This is a streaming client/player software for the COHIRADIA (Conservation of Historical Radiofrequency bands by Digital Archiving).
 
 ![main1](https://github.com/radiolab81/COHIRADIAStreamer/blob/main/www/mainui1.jpg)
 
