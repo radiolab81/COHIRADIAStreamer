@@ -17,12 +17,18 @@ class QProgressBar;
 class QPushButton;
 class QTimer;
 class DspWorker;
+class QThread;
+class QCloseEvent;
 
 // --- MAIN WINDOW ---
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
     MainWindow();
+    ~MainWindow() override;
+
+protected:
+    void closeEvent(QCloseEvent *event) override;   // speichert die Konfiguration
 
 private slots:
     void updateLevelBar(int val);
@@ -41,7 +47,16 @@ private slots:
     // vollstaendig vom Timing der DSP/Sende-Schleife.
     void pollWorkerTelemetry();
 
+    void searchParlio();          // Knopf "Suchen" hinter dem IP-Feld
+
 private:
+    void loadFile(const QString &path);   // Fileinfo lesen, Shift und Auswahl setzen
+    void loadSettings();
+    void saveSettings() const;
+
+    QPushButton *btnSearch;
+    QThread *searchThread = nullptr;      // laeuft nur waehrend der mDNS-Suche
+
     QFileSystemModel *fileModel; 
     QTreeView *treeView; 
     QLabel *infoBox;

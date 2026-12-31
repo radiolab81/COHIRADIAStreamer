@@ -49,6 +49,14 @@ Using this mode is straightforward:
 
 
 
+## Finding parlioSDR and saved settings
+
+* The button **Suchen** behind the IP field searches parlioSDR via mDNS (`_parliosdr._tcp`, about 2 s) on all
+  network interfaces and enters the address of the first board (sorted by name) that answers on its control port.
+  Only the IP field is changed. The board must be in the same network segment and UDP port 5353 must not be blocked.
+* All settings (including the selected file and the window size) are saved on PLAY and when the window is closed,
+  and restored at the next start. Linux: `~/.config/COHIRADIAStreamer/COHIRADIAStreamer.ini`.
+
 ## To build the COHIRADIAStreamer, please install the following dependencies and prerequisites.
 
 ```console

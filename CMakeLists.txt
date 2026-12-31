@@ -26,6 +26,8 @@ add_executable(COHIRADIAStreamer
     DacFormat.h
     ParlioControl.cpp
     ParlioControl.h
+    ParlioDiscovery.cpp
+    ParlioDiscovery.h
     BinaryStructures.h
 )
 

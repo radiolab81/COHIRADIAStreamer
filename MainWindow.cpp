@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 #include "DspWorker.h"
 #include "BinaryStructures.h"
+#include "ParlioDiscovery.h"
 
 #include <QTreeView>
 #include <QFileSystemModel>
@@ -17,7 +18,12 @@
 #include <QCheckBox>
 #include <QTimer>
 #include <QMessageBox>
+#include <QCloseEvent>
+#include <QFileInfo>
+#include <QSettings>
+#include <QStatusBar>
 #include <fstream>
+#include <memory>
 
 MainWindow::MainWindow() {
     QWidget *central = new QWidget();
@@ -72,7 +78,12 @@ MainWindow::MainWindow() {
     editManualGain->setEnabled(false);
     connect(checkAGC, &QCheckBox::toggled, editManualGain, &QLineEdit::setDisabled);
 
-    settingsForm->addRow("IP:", editIP);
+    btnSearch = new QPushButton("Suchen");
+    btnSearch->setToolTip("parlioSDR per mDNS im Netzwerk suchen; die erste gefundene Adresse wird eingetragen");
+    QHBoxLayout *ipLayout = new QHBoxLayout();
+    ipLayout->addWidget(editIP, 1);
+    ipLayout->addWidget(btnSearch);
+    settingsForm->addRow("IP:", ipLayout);
     settingsForm->addRow("Port:", editPort);
     settingsForm->addRow("Samplerate:", comboRate);
     settingsForm->addRow("Shift (Hz):", editShift);
@@ -168,6 +179,7 @@ MainWindow::MainWindow() {
     connect(treeView, &QTreeView::clicked, this, &MainWindow::onFileSelected);
     connect(btnPlay, &QPushButton::clicked, this, &MainWindow::startStreaming);
     connect(btnStop, &QPushButton::clicked, this, &MainWindow::stopStreaming);
+    connect(btnSearch, &QPushButton::clicked, this, &MainWindow::searchParlio);
 
     connect(checkAGC, &QCheckBox::toggled, this, &MainWindow::onAgcToggled);
     connect(editManualGain, &QLineEdit::textChanged, this, &MainWindow::onGainChanged);
@@ -186,6 +198,111 @@ MainWindow::MainWindow() {
     telemetryTimer = new QTimer(this);
     connect(telemetryTimer, &QTimer::timeout, this, &MainWindow::pollWorkerTelemetry);
     telemetryTimer->start(50);
+
+    loadSettings();   // erst hier: alle Verbindungen stehen, abhaengige Felder werden nachgefuehrt
+}
+
+MainWindow::~MainWindow() {
+    if (searchThread) searchThread->wait();   // dauert hoechstens wenige Sekunden
+}
+
+void MainWindow::closeEvent(QCloseEvent *event) {
+    saveSettings();
+    QMainWindow::closeEvent(event);
+}
+
+void MainWindow::searchParlio() {
+    if (searchThread || currentWorker) return;
+    btnSearch->setEnabled(false);
+    btnSearch->setText("Suche...");
+    editIP->setEnabled(false);
+    btnPlay->setEnabled(false);    // nicht mit der alten Adresse starten
+
+    // Die Suche blockiert ca. 2 s, deshalb in einem eigenen Thread
+    struct Result { bool found = false; std::string ip, name; };
+    auto result = std::make_shared<Result>();
+    searchThread = QThread::create([result]() {
+        result->found = parlio::find_first(result->ip, result->name);
+    });
+    connect(searchThread, &QThread::finished, this, [this, result]() {
+        searchThread->deleteLater();
+        searchThread = nullptr;
+        btnSearch->setText("Suchen");
+        btnSearch->setEnabled(true);
+        editIP->setEnabled(true);
+        btnPlay->setEnabled(true);
+        if (result->found) {
+            editIP->setText(QString::fromStdString(result->ip));
+            statusBar()->showMessage(QString("parlioSDR gefunden: %1 (%2)")
+                                     .arg(QString::fromStdString(result->name),
+                                          QString::fromStdString(result->ip)), 8000);
+        } else {
+            statusBar()->showMessage("Kein parlioSDR gefunden (gleiches Netzsegment? UDP-Port 5353 frei?)", 8000);
+        }
+    });
+    searchThread->start();
+}
+
+namespace {
+// Combobox-Eintrag ueber seinen Datenwert waehlen (unabhaengig von Reihenfolge und Beschriftung)
+void selectData(QComboBox *box, double value) {
+    for (int i = 0; i < box->count(); ++i) {
+        if (box->itemData(i).toDouble() == value) { box->setCurrentIndex(i); return; }
+    }
+}
+QSettings appSettings() {
+    // Linux: ~/.config/COHIRADIAStreamer/COHIRADIAStreamer.ini
+    return QSettings(QSettings::IniFormat, QSettings::UserScope, "COHIRADIAStreamer", "COHIRADIAStreamer");
+}
+}
+
+void MainWindow::saveSettings() const {
+    QSettings s = appSettings();
+    s.setValue("ip", editIP->text());
+    s.setValue("port", editPort->text());
+    s.setValue("samplerate", comboRate->currentData().toDouble());
+    s.setValue("shift", editShift->text());
+    s.setValue("dacBits", comboBits->currentData().toInt());
+    s.setValue("agc", checkAGC->isChecked());
+    s.setValue("gain", editManualGain->text());
+    s.setValue("dcOffset", checkOffset->isChecked());
+    s.setValue("dsp32", checkDSP32->isChecked());
+    s.setValue("iqMode", checkIQEngine->isChecked());
+    s.setValue("duc", comboDuc->currentData().toInt());
+    s.setValue("file", selectedFile);
+    s.setValue("geometry", saveGeometry());
+}
+
+void MainWindow::loadSettings() {
+    QSettings s = appSettings();
+    // Fehlt ein Eintrag (erster Start), bleibt der Vorgabewert der Oberflaeche stehen
+    editIP->setText(s.value("ip", editIP->text()).toString());
+    editPort->setText(s.value("port", editPort->text()).toString());
+    selectData(comboRate, s.value("samplerate", comboRate->currentData()).toDouble());
+    selectData(comboBits, s.value("dacBits", comboBits->currentData()).toInt());
+    selectData(comboDuc, s.value("duc", comboDuc->currentData()).toInt());
+    checkAGC->setChecked(s.value("agc", checkAGC->isChecked()).toBool());
+    editManualGain->setText(s.value("gain", editManualGain->text()).toString());
+    checkOffset->setChecked(s.value("dcOffset", checkOffset->isChecked()).toBool());
+    checkDSP32->setChecked(s.value("dsp32", checkDSP32->isChecked()).toBool());
+    checkIQEngine->setChecked(s.value("iqMode", checkIQEngine->isChecked()).toBool());
+
+    const QString file = s.value("file").toString();
+    if (!file.isEmpty() && QFileInfo::exists(file)) {
+        loadFile(file);
+        const QModelIndex index = fileModel->index(file);
+        treeView->setCurrentIndex(index);
+        treeView->scrollTo(index, QAbstractItemView::PositionAtCenter);
+        // Das Dateisystemmodell laedt asynchron: kurz nachfuehren, bis die Ordner gelesen sind
+        auto follow = connect(fileModel, &QFileSystemModel::directoryLoaded, this, [this, file]() {
+            treeView->scrollTo(fileModel->index(file), QAbstractItemView::PositionAtCenter);
+        });
+        QTimer::singleShot(3000, this, [follow]() { QObject::disconnect(follow); });
+    }
+    // nach loadFile(): ein von Hand geaenderter Shift hat Vorrang vor dem Wert aus dem Dateinamen
+    editShift->setText(s.value("shift", editShift->text()).toString());
+
+    restoreGeometry(s.value("geometry").toByteArray());
 }
 
 void MainWindow::pollWorkerTelemetry() {
@@ -246,6 +363,10 @@ void MainWindow::onFileSelected(const QModelIndex &index) {
     if (btnStop->isEnabled()) return; // Während Play keine neue Datei wählen
     QString path = fileModel->filePath(index);
     if (!path.endsWith(".wav")) return;
+    loadFile(path);
+}
+
+void MainWindow::loadFile(const QString &path) {
     std::ifstream file(path.toStdString(), std::ios::binary);
     RiffHeader riff; file.read((char*)&riff, sizeof(RiffHeader));
     uint32_t sRate = 0; QString nextFile = "Keine"; ChunkHeader chunk;
@@ -277,7 +398,9 @@ void MainWindow::onFileSelected(const QModelIndex &index) {
 }
 
 void MainWindow::startStreaming() {
-    if (selectedFile.isEmpty()) return;
+    if (selectedFile.isEmpty() || searchThread) return;
+    saveSettings();   // auch dann gesichert, wenn das Programm spaeter abgebrochen wird
+    btnSearch->setEnabled(false);
     
     // UI Sperren
     treeView->setEnabled(false);
@@ -340,6 +463,7 @@ void MainWindow::startStreaming() {
     connect(worker, &DspWorker::finished, this, [this](){ 
 
        // UI wieder freigeben
+       btnSearch->setEnabled(true);
        editIP->setEnabled(true);
        editPort->setEnabled(true);
        comboRate->setEnabled(true);
